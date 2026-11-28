@@ -3,6 +3,10 @@
   publish = "client/dist"
   functions = "netlify/functions"
 
+[build.environment]
+  SECRETS_SCAN_OMIT_KEYS = "GEMINI_MODEL,NODE_ENV,PORT,CORS_ORIGIN,VITE_API_BASE_URL"
+  SECRETS_SCAN_OMIT_PATHS = ".env.example,server/.env.example,client/.env.example,README.md,render.yaml,server/tests/**,server/services/geminiService.js"
+
 [functions]
   node_bundler = "esbuild"
   external_node_modules = ["pg-native"]
