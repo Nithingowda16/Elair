@@ -1,0 +1,16 @@
+{
+  "name": "airaware-ai",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AirAware AI — GenAI-Powered Urban Air Quality Assistant",
+  "scripts": {
+    "install:all": "npm --prefix server install && npm --prefix client install",
+    "dev:server": "npm --prefix server run dev",
+    "dev:client": "npm --prefix client run dev",
+    "build": "npm --prefix client run build",
+    "test": "npm --prefix server test && npm --prefix client test",
+    "test:server": "npm --prefix server test",
+    "test:client": "npm --prefix client test",
+    "start": "npm --prefix server start"
+  }
+}

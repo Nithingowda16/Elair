@@ -1,0 +1,35 @@
+# Dependencies
+node_modules/
+*/node_modules/
+
+# Environment variables (NEVER commit secrets)
+.env
+.env.local
+.env.*.local
+server/.env
+client/.env
+
+# Build outputs
+dist/
+build/
+client/dist/
+server/dist/
+*.tsbuildinfo
+
+# Local user data store
+server/data/
+
+# Logs and caches
+logs/
+*.log
+npm-debug.log*
+.cache/
+.vite/
+coverage/
+
+# OS and editor artifacts
+.DS_Store
+Thumbs.db
+*.swp
+.vscode/
+.idea/
