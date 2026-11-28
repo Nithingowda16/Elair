@@ -10,15 +10,18 @@ process.env.OPENWEATHER_API_KEY = '';
 process.env.GEMINI_API_KEY = '';
 
 import { createApp } from '../app.js';
+import { handler as netlifyHandler } from '../netlifyHandler.js';
+import { errorHandler } from '../middleware/errorHandler.js';
+import { AppError } from '../utils/appError.js';
 import { hashPassword, verifyPassword } from '../utils/authToken.js';
 
 const app = createApp();
 
-async function requestApp(method, urlPath, body = undefined) {
+async function requestApp(method, urlPath, body = undefined, extraHeaders = {}) {
   const reqStream = new PassThrough();
   reqStream.url = urlPath;
   reqStream.method = method;
-  reqStream.headers = { host: '127.0.0.1' };
+  reqStream.headers = { host: '127.0.0.1', ...extraHeaders };
   const fakeSocket = new PassThrough();
   fakeSocket.remoteAddress = '127.0.0.1';
   reqStream.connection = fakeSocket;
@@ -96,47 +99,107 @@ test('GET /api/health returns service status and integration flags without secre
   assert.equal('WEATHER_API_KEY' in res.json, false);
 });
 
-test('Protected weather and AI endpoints require authentication (401)', async () => {
-  const weatherRes = await requestApp('GET', '/api/weather/forecast?q=Bengaluru');
-  assert.equal(weatherRes.status, 401);
-  assert.equal(weatherRes.json.error.code, 'UNAUTHORIZED');
+test('All protected weather, AI, and auth endpoints require authentication (401)', async () => {
+  const checks = [
+    ['GET', '/api/weather/search?q=Bengaluru'],
+    ['GET', '/api/weather/forecast?q=Bengaluru'],
+    ['GET', '/api/weather/latest'],
+    ['GET', '/api/ai/plan/latest'],
+    ['GET', '/api/ai/chat/history'],
+    ['GET', '/api/ai/impact/latest'],
+    [
+      'POST',
+      '/api/ai/plan',
+      {
+        location: { q: 'Bengaluru' },
+        profile: {
+          ageGroup: 'Adult',
+          activities: ['Office'],
+          transport: 'Metro',
+          outdoorExposure: 'Medium',
+          preferredTimes: ['Morning (8–11 AM)'],
+        },
+      },
+    ],
+    [
+      'POST',
+      '/api/ai/chat',
+      {
+        location: { q: 'Bengaluru' },
+        profile: {
+          ageGroup: 'Adult',
+          activities: ['Office'],
+          transport: 'Metro',
+          outdoorExposure: 'Medium',
+          preferredTimes: ['Morning (8–11 AM)'],
+        },
+        message: 'Can I jog now?',
+      },
+    ],
+    ['GET', '/api/auth/me'],
+    ['PUT', '/api/auth/preferences', { tempUnit: 'F' }],
+    ['PUT', '/api/auth/account', { name: 'Test User' }],
+    ['DELETE', '/api/auth/data'],
+  ];
 
-  const planRes = await requestApp('POST', '/api/ai/plan', {
-    location: { q: 'Bengaluru' },
-    profile: {
-      ageGroup: 'Adult',
-      activities: ['Office'],
-      transport: 'Metro',
-      outdoorExposure: 'Medium',
-      preferredTimes: ['Morning (8–11 AM)'],
-    },
-  });
-  assert.equal(planRes.status, 401);
-
-  const meRes = await requestApp('GET', '/api/auth/me');
-  assert.equal(meRes.status, 401);
-
-  const accountRes = await requestApp('PUT', '/api/auth/account', { name: 'Test User' });
-  assert.equal(accountRes.status, 401);
+  for (const [method, path, body] of checks) {
+    const res = await requestApp(method, path, body);
+    assert.equal(res.status, 401, `Expected 401 for ${method} ${path}, got ${res.status}`);
+    assert.equal(res.json.error.code, 'UNAUTHORIZED');
+  }
 });
 
-test('POST /api/auth/register validates input and returns 503 when DATABASE_URL is not configured', async () => {
-  const invalidRes = await requestApp('POST', '/api/auth/register', {
+test('POST /api/auth/register and /login validate input and report 503 when DB is unconfigured', async () => {
+  const invalidReg = await requestApp('POST', '/api/auth/register', {
     name: 'A',
     email: 'not-an-email',
     password: 'short',
   });
-  assert.equal(invalidRes.status, 400);
-  assert.equal(invalidRes.json.error.code, 'VALIDATION_ERROR');
+  assert.equal(invalidReg.status, 400);
+  assert.equal(invalidReg.json.error.code, 'VALIDATION_ERROR');
 
-  const dbMissingRes = await requestApp('POST', '/api/auth/register', {
+  const dbMissingReg = await requestApp('POST', '/api/auth/register', {
     name: 'Amrutha',
     email: 'amrutha@example.com',
     password: 'StrongPassword123',
     defaultCity: 'Bengaluru',
   });
-  assert.equal(dbMissingRes.status, 503);
-  assert.equal(dbMissingRes.json.error.code, 'DB_NOT_CONFIGURED');
+  assert.equal(dbMissingReg.status, 503);
+  assert.equal(dbMissingReg.json.error.code, 'DB_NOT_CONFIGURED');
+
+  const invalidLogin = await requestApp('POST', '/api/auth/login', {
+    email: 'invalid',
+    password: '',
+  });
+  assert.equal(invalidLogin.status, 400);
+  assert.equal(invalidLogin.json.error.code, 'VALIDATION_ERROR');
+
+  const dbMissingLogin = await requestApp('POST', '/api/auth/login', {
+    email: 'amrutha@example.com',
+    password: 'StrongPassword123',
+  });
+  assert.equal(dbMissingLogin.status, 503);
+  assert.equal(dbMissingLogin.json.error.code, 'DB_NOT_CONFIGURED');
+});
+
+test('POST /api/auth/logout succeeds gracefully without an active session cookie', async () => {
+  const res = await requestApp('POST', '/api/auth/logout');
+  assert.equal(res.status, 200);
+  assert.equal(res.json.ok, true);
+});
+
+test('CORS enforces allowlisted origins and blocks unauthorized origins', async () => {
+  const allowed = await requestApp('GET', '/api/health', undefined, {
+    origin: 'http://localhost:5173',
+  });
+  assert.equal(allowed.status, 200);
+  assert.equal(allowed.headers['access-control-allow-origin'], 'http://localhost:5173');
+
+  const blocked = await requestApp('GET', '/api/health', undefined, {
+    origin: 'https://untrusted.example.com',
+  });
+  assert.equal(blocked.status, 403);
+  assert.equal(blocked.json.error.code, 'CORS_FORBIDDEN');
 });
 
 test('Unknown routes return sanitized 404 error without stack traces', async () => {
@@ -144,4 +207,49 @@ test('Unknown routes return sanitized 404 error without stack traces', async () 
   assert.equal(res.status, 404);
   assert.equal(res.json.error.code, 'NOT_FOUND');
   assert.equal('stack' in res.json.error, false);
+});
+
+test('errorHandler sanitizes unexpected errors and preserves operational AppError codes', () => {
+  const makeMockRes = () => {
+    const out = { statusCode: 200, body: null };
+    return {
+      status(code) {
+        out.statusCode = code;
+        return this;
+      },
+      json(payload) {
+        out.body = payload;
+        return out;
+      },
+      out,
+    };
+  };
+
+  const opRes = makeMockRes();
+  errorHandler(new AppError('Invalid city', 422, 'INVALID_CITY', false), {}, opRes, () => {});
+  assert.equal(opRes.out.statusCode, 422);
+  assert.equal(opRes.out.body.error.code, 'INVALID_CITY');
+  assert.equal(opRes.out.body.error.retryable, false);
+
+  const unexpRes = makeMockRes();
+  errorHandler(new Error('secret db string leaked'), {}, unexpRes, () => {});
+  assert.equal(unexpRes.out.statusCode, 500);
+  assert.equal(unexpRes.out.body.error.code, 'INTERNAL_ERROR');
+  assert.equal(unexpRes.out.body.error.message.includes('secret'), false);
+});
+
+test('Netlify serverless handler normalizes /.netlify/functions/api/health path', async () => {
+  const response = await netlifyHandler(
+    {
+      httpMethod: 'GET',
+      path: '/.netlify/functions/api/health',
+      headers: { host: 'elair.netlify.app' },
+      queryStringParameters: {},
+    },
+    {}
+  );
+  assert.equal(response.statusCode, 200);
+  const parsed = JSON.parse(response.body);
+  assert.equal(parsed.status, 'ok');
+  assert.equal(parsed.service, 'Elair API');
 });

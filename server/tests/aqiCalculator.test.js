@@ -3,16 +3,23 @@ import assert from 'node:assert/strict';
 import {
   analyzeHourlyWindows,
   computeAqiFromWeatherApi,
+  formatHourLabel,
   getAqiCategory,
 } from '../utils/aqiCalculator.js';
 
-test('getAqiCategory maps EPA numerical bands accurately', () => {
-  assert.equal(getAqiCategory(30).category, 'Good');
-  assert.equal(getAqiCategory(75).category, 'Moderate');
-  assert.equal(getAqiCategory(135).category, 'Poor');
-  assert.equal(getAqiCategory(175).category, 'Unhealthy');
-  assert.equal(getAqiCategory(240).category, 'Very Unhealthy');
+test('getAqiCategory maps all EPA numerical bands and edge values accurately', () => {
+  assert.equal(getAqiCategory(0).category, 'Good');
+  assert.equal(getAqiCategory(50).category, 'Good');
+  assert.equal(getAqiCategory(51).category, 'Moderate');
+  assert.equal(getAqiCategory(100).category, 'Moderate');
+  assert.equal(getAqiCategory(101).category, 'Poor');
+  assert.equal(getAqiCategory(150).category, 'Poor');
+  assert.equal(getAqiCategory(151).category, 'Unhealthy');
+  assert.equal(getAqiCategory(200).category, 'Unhealthy');
+  assert.equal(getAqiCategory(201).category, 'Very Unhealthy');
+  assert.equal(getAqiCategory(350).category, 'Very Unhealthy');
   assert.equal(getAqiCategory(null).category, 'Unavailable');
+  assert.equal(getAqiCategory(Number.NaN).category, 'Unavailable');
 });
 
 test('computeAqiFromWeatherApi calculates numerical AQI from pollutant concentrations', () => {
@@ -32,6 +39,22 @@ test('computeAqiFromWeatherApi calculates numerical AQI from pollutant concentra
   assert.equal(result.category, 'Poor');
 });
 
+test('computeAqiFromWeatherApi selects non-PM2.5 dominant pollutant and handles empty/negative inputs', () => {
+  const ozoneDominated = computeAqiFromWeatherApi({
+    pm2_5: 5.0,
+    o3: 180.0, // ~92 ppb -> Unhealthy range (151-200)
+  });
+  assert.equal(ozoneDominated.dominantPollutant, 'O3');
+  assert.equal(ozoneDominated.category, 'Unhealthy');
+
+  const noData = computeAqiFromWeatherApi(null);
+  assert.equal(noData.aqi, null);
+  assert.equal(noData.category, 'Unavailable');
+
+  const negativeOnly = computeAqiFromWeatherApi({ pm2_5: -5 });
+  assert.equal(negativeOnly.aqi, null);
+});
+
 test('computeAqiFromWeatherApi falls back to us-epa-index when raw pollutants are absent', () => {
   const result = computeAqiFromWeatherApi({
     'us-epa-index': 2,
@@ -41,7 +64,24 @@ test('computeAqiFromWeatherApi falls back to us-epa-index when raw pollutants ar
   assert.equal(result.estimatedFromBand, true);
 });
 
-test('analyzeHourlyWindows identifies lowest daytime window and peak pollution window', () => {
+test('formatHourLabel formats 24h timestamps to 12h clock labels cleanly', () => {
+  assert.equal(formatHourLabel('2026-11-28 00:00'), '12 AM');
+  assert.equal(formatHourLabel('2026-11-28 09:00'), '9 AM');
+  assert.equal(formatHourLabel('2026-11-28 12:00'), '12 PM');
+  assert.equal(formatHourLabel('2026-11-28 18:00'), '6 PM');
+});
+
+test('analyzeHourlyWindows handles standard, empty, and single-hour arrays', () => {
+  const empty = analyzeHourlyWindows([]);
+  assert.equal(empty.bestWindow, null);
+  assert.equal(empty.peakWindow, null);
+  assert.equal(empty.avgAqi, null);
+
+  const single = analyzeHourlyWindows([{ hour24: 23, label: '11 PM', aqi: 80 }]);
+  assert.equal(single.bestWindow.startLabel, '11 PM');
+  assert.equal(single.bestWindow.endLabel, '12 AM');
+  assert.equal(single.avgAqi, 80);
+
   const hours = [
     { hour24: 6, label: '6 AM', aqi: 90 },
     { hour24: 7, label: '7 AM', aqi: 120 },
@@ -58,4 +98,6 @@ test('analyzeHourlyWindows identifies lowest daytime window and peak pollution w
 
   assert.equal(windows.peakWindow.startLabel, '8 AM');
   assert.equal(windows.peakWindow.avgAqi, 150);
+  assert.equal(windows.minAqi, 68);
+  assert.equal(windows.maxAqi, 155);
 });
