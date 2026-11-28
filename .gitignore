@@ -25,6 +25,7 @@ logs/
 npm-debug.log*
 .cache/
 .vite/
+.netlify/
 coverage/
 
 # OS and editor artifacts

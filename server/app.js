@@ -20,12 +20,23 @@ export function createApp() {
     })
   );
 
-  const allowedOrigins = (
+  const envOrigins = (
     process.env.CORS_ORIGIN || 'http://localhost:5173,http://127.0.0.1:5173'
   )
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
+
+  const platformOrigins = [
+    process.env.URL,
+    process.env.DEPLOY_PRIME_URL,
+    process.env.DEPLOY_URL,
+    process.env.RENDER_EXTERNAL_URL,
+  ]
+    .map((s) => (s ? s.trim().replace(/\/+$/, '') : ''))
+    .filter(Boolean);
+
+  const allowedOrigins = Array.from(new Set([...envOrigins, ...platformOrigins]));
 
   app.use(
     cors({
@@ -36,7 +47,7 @@ export function createApp() {
         return callback(new AppError('Origin not allowed by CORS.', 403, 'CORS_FORBIDDEN', false));
       },
       credentials: true,
-      methods: ['GET', 'POST', 'PUT', 'OPTIONS'],
+      methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
       allowedHeaders: ['Content-Type', 'Authorization'],
     })
   );

@@ -1,10 +1,20 @@
 import rateLimit from 'express-rate-limit';
 
+function clientKeyGenerator(req) {
+  const nfIp = req.headers['x-nf-client-connection-ip'];
+  const xff = req.headers['x-forwarded-for'];
+  if (typeof nfIp === 'string' && nfIp.trim()) return nfIp.trim();
+  if (typeof xff === 'string' && xff.trim()) return xff.split(',')[0].trim();
+  return req.ip || req.socket?.remoteAddress || 'unknown';
+}
+
 export const generalApiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 180,
   standardHeaders: true,
   legacyHeaders: false,
+  keyGenerator: clientKeyGenerator,
+  validate: { xForwardedForHeader: false, ip: false },
   message: {
     error: {
       code: 'RATE_LIMITED',
@@ -19,6 +29,8 @@ export const aiEndpointLimiter = rateLimit({
   max: 30,
   standardHeaders: true,
   legacyHeaders: false,
+  keyGenerator: clientKeyGenerator,
+  validate: { xForwardedForHeader: false, ip: false },
   message: {
     error: {
       code: 'AI_RATE_LIMITED',
