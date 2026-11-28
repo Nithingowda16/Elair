@@ -1,4 +1,11 @@
 import { AppError } from '../utils/appError.js';
+import {
+  fetchWithTimeout,
+  getRecommendedActivityLevel,
+  normalizePollutants,
+  roundMetric,
+  selectBestDayDate,
+} from '../utils/envTransform.js';
 import { logger } from '../utils/logger.js';
 import {
   analyzeHourlyWindows,
@@ -8,73 +15,29 @@ import {
 } from '../utils/aqiCalculator.js';
 
 const OWM_API_BASE = 'https://api.openweathermap.org';
-const REQUEST_TIMEOUT_MS = 10000;
-
-function roundMetric(val, decimals = 1) {
-  if (typeof val !== 'number' || Number.isNaN(val)) return null;
-  const factor = 10 ** decimals;
-  return Math.round(val * factor) / factor;
-}
-
-function normalizeOwmComponents(comp) {
-  if (!comp) {
-    return {
-      pm25: null,
-      pm10: null,
-      no2: null,
-      o3: null,
-      co: null,
-      so2: null,
-      usEpaIndex: null,
-      gbDefraIndex: null,
-    };
-  }
-  return {
-    pm25: roundMetric(comp.pm2_5, 1),
-    pm10: roundMetric(comp.pm10, 1),
-    no2: roundMetric(comp.no2, 1),
-    o3: roundMetric(comp.o3, 1),
-    co: roundMetric(comp.co, 0),
-    so2: roundMetric(comp.so2, 1),
-    usEpaIndex: null,
-    gbDefraIndex: null,
-  };
-}
 
 async function fetchOwmJson(url) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-  try {
-    const res = await fetch(url, { signal: controller.signal });
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
-      logger.warn(`OpenWeatherMap request failed (${res.status}): ${body?.message || ''}`);
-      if (res.status === 401 || res.status === 403) {
-        throw new AppError(
-          'Environmental API authentication failed. Please check your API key.',
-          502,
-          'WEATHER_AUTH_ERROR',
-          false
-        );
-      }
-      if (res.status === 404) {
-        throw new AppError('Location could not be found. Please try another city name.', 404, 'LOCATION_NOT_FOUND', false);
-      }
-      if (res.status === 429) {
-        throw new AppError('Environmental data rate limit reached. Please try again shortly.', 429, 'WEATHER_RATE_LIMIT', true);
-      }
-      throw new AppError("We couldn't retrieve the latest environmental data. Please try again.", 502, 'WEATHER_UPSTREAM_ERROR', true);
+  const res = await fetchWithTimeout(url);
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    logger.warn(`OpenWeatherMap request failed (${res.status}): ${body?.message || ''}`);
+    if (res.status === 401 || res.status === 403) {
+      throw new AppError(
+        'Environmental API authentication failed. Please check your API key.',
+        502,
+        'WEATHER_AUTH_ERROR',
+        false
+      );
     }
-    return await res.json();
-  } catch (err) {
-    if (err instanceof AppError) throw err;
-    if (err.name === 'AbortError') {
-      throw new AppError('Environmental data request timed out. Please try again.', 504, 'WEATHER_TIMEOUT', true);
+    if (res.status === 404) {
+      throw new AppError('Location could not be found. Please try another city name.', 404, 'LOCATION_NOT_FOUND', false);
     }
-    throw new AppError('Unable to reach environmental data service. Please try again.', 502, 'WEATHER_NETWORK_ERROR', true);
-  } finally {
-    clearTimeout(timer);
+    if (res.status === 429) {
+      throw new AppError('Environmental data rate limit reached. Please try again shortly.', 429, 'WEATHER_RATE_LIMIT', true);
+    }
+    throw new AppError("We couldn't retrieve the latest environmental data. Please try again.", 502, 'WEATHER_UPSTREAM_ERROR', true);
   }
+  return await res.json();
 }
 
 function toLocalDateStr(unixSec, tzOffsetSec) {
@@ -157,7 +120,7 @@ export async function getOwmEnvironmentalForecast({ q, lat, lon, apiKey }) {
   const currAirItem = currAir.list?.[0];
   const currentComponents = currAirItem?.components || null;
   const currentAqiInfo = computeAqiFromWeatherApi(currentComponents);
-  const currentPollutants = normalizeOwmComponents(currentComponents);
+  const currentPollutants = normalizePollutants(currentComponents, { includeEpaBands: false });
 
   const nowDt = currWeather.dt || Math.floor(Date.now() / 1000);
   const lastUpdated = toLocalDateTimeStr(nowDt, tzOffset);
@@ -232,7 +195,7 @@ export async function getOwmEnvironmentalForecast({ q, lat, lon, apiKey }) {
         aqi: aqiInfo.aqi,
         category: aqiInfo.category,
         tier: aqiInfo.tier,
-        pollutants: normalizeOwmComponents(pt.components),
+        pollutants: normalizePollutants(pt.components, { includeEpaBands: false }),
       });
     }
   }
@@ -249,18 +212,7 @@ export async function getOwmEnvironmentalForecast({ q, lat, lon, apiKey }) {
 
     const dayAqi = windows.avgAqi;
     const dayCategory = getAqiCategory(dayAqi);
-    let recommendedActivityLevel = 'Normal outdoor activity';
-    if (dayAqi !== null) {
-      if (dayAqi > 150) {
-        recommendedActivityLevel = 'Prefer indoor workouts; limit prolonged outdoor exertion';
-      } else if (dayAqi > 100) {
-        recommendedActivityLevel = 'Light outdoor activity during lower-AQI window';
-      } else if (dayAqi > 50) {
-        recommendedActivityLevel = 'Moderate outdoor activity; sensitive groups pace exertion';
-      } else {
-        recommendedActivityLevel = 'Favorable for outdoor activities';
-      }
-    }
+    const recommendedActivityLevel = getRecommendedActivityLevel(dayAqi);
 
     return {
       date,
@@ -294,12 +246,7 @@ export async function getOwmEnvironmentalForecast({ q, lat, lon, apiKey }) {
     };
   });
 
-  let bestDayDate = null;
-  const daysWithAqi = forecastDays.filter((d) => typeof d.aqi === 'number');
-  if (daysWithAqi.length > 0) {
-    daysWithAqi.sort((a, b) => a.aqi - b.aqi);
-    bestDayDate = daysWithAqi[0].date;
-  }
+  const bestDayDate = selectBestDayDate(forecastDays);
 
   return {
     meta: {

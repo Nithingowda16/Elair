@@ -5,6 +5,7 @@ import { SignOutConfirmModal } from '../SignOutConfirmModal';
 import { ErrorBanner } from '../ErrorBanner';
 import { AIAnalyzingLoader, DashboardSkeleton, SkeletonCard } from '../LoadingState';
 import { EmptyLocationState } from '../EmptyLocationState';
+import { RoutineConfigCard } from '../RoutineConfigCard';
 
 describe('Core UI components (SSR markup & accessibility)', () => {
   it('SignOutConfirmModal renders nothing when closed and renders accessible dialog when open', () => {
@@ -64,5 +65,29 @@ describe('Core UI components (SSR markup & accessibility)', () => {
     expect(html).toContain('Choose your neighborhood.');
     expect(html).toContain('href="/setup"');
     expect(html).toContain('Select Location');
+  });
+
+  it('RoutineConfigCard renders baseline and recommended controls with accessible labels', () => {
+    const html = renderToStaticMarkup(
+      <RoutineConfigCard
+        idPrefix="curr"
+        title="Current Routine"
+        badgeText="Baseline"
+        variant="baseline"
+        routine={{
+          transport: 'Motorcycle',
+          exerciseLocation: 'Outdoors',
+          outdoorMinutes: 90,
+          windowVentilation: 'Open during peak hours',
+        }}
+        onChange={() => {}}
+      />
+    );
+    expect(html).toContain('Current Routine');
+    expect(html).toContain('Baseline');
+    expect(html).toContain('90 min');
+    expect(html).toContain('id="curr-transport"');
+    expect(html).toContain('id="curr-minutes"');
+    expect(html).toContain('id="curr-vent"');
   });
 });

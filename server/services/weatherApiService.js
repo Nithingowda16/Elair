@@ -1,4 +1,11 @@
 import { AppError } from '../utils/appError.js';
+import {
+  fetchWithTimeout,
+  getRecommendedActivityLevel,
+  normalizePollutants,
+  roundMetric,
+  selectBestDayDate,
+} from '../utils/envTransform.js';
 import { logger } from '../utils/logger.js';
 import { analyzeHourlyWindows, computeAqiFromWeatherApi, formatHourLabel, getAqiCategory } from '../utils/aqiCalculator.js';
 import { weatherApiForecastPayloadSchema, weatherApiSearchArraySchema } from '../validators/weatherSchemas.js';
@@ -6,43 +13,11 @@ import { searchCache, weatherCache } from './cacheService.js';
 import { getOwmEnvironmentalForecast, searchOwmLocations } from './openWeatherService.js';
 
 const WEATHER_API_BASE = 'https://api.weatherapi.com/v1';
-const REQUEST_TIMEOUT_MS = 10000;
 const FORECAST_CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const SEARCH_CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes
 
 function isKeyConfigured(key) {
   return Boolean(key && key.trim().length > 8 && !key.includes('your_weatherapi_key_here'));
-}
-
-function roundMetric(val, decimals = 1) {
-  if (typeof val !== 'number' || Number.isNaN(val)) return null;
-  const factor = 10 ** decimals;
-  return Math.round(val * factor) / factor;
-}
-
-function normalizePollutants(aq) {
-  if (!aq) {
-    return {
-      pm25: null,
-      pm10: null,
-      no2: null,
-      o3: null,
-      co: null,
-      so2: null,
-      usEpaIndex: null,
-      gbDefraIndex: null,
-    };
-  }
-  return {
-    pm25: roundMetric(aq.pm2_5, 1),
-    pm10: roundMetric(aq.pm10, 1),
-    no2: roundMetric(aq.no2, 1),
-    o3: roundMetric(aq.o3, 1),
-    co: roundMetric(aq.co, 0),
-    so2: roundMetric(aq.so2, 1),
-    usEpaIndex: aq['us-epa-index'] ?? null,
-    gbDefraIndex: aq['gb-defra-index'] ?? null,
-  };
 }
 
 function transformForecastPayload(rawPayload) {
@@ -96,18 +71,7 @@ function transformForecastPayload(rawPayload) {
       ? { aqi: windows.avgAqi, ...getAqiCategory(windows.avgAqi) }
       : { aqi: null, ...getAqiCategory(null) };
 
-    let recommendedActivityLevel = 'Normal outdoor activity';
-    if (dayAqiSummary.aqi !== null) {
-      if (dayAqiSummary.aqi > 150) {
-        recommendedActivityLevel = 'Prefer indoor workouts; limit prolonged outdoor exertion';
-      } else if (dayAqiSummary.aqi > 100) {
-        recommendedActivityLevel = 'Light outdoor activity during lower-AQI window';
-      } else if (dayAqiSummary.aqi > 50) {
-        recommendedActivityLevel = 'Moderate outdoor activity; sensitive groups pace exertion';
-      } else {
-        recommendedActivityLevel = 'Favorable for outdoor activities';
-      }
-    }
+    const recommendedActivityLevel = getRecommendedActivityLevel(dayAqiSummary.aqi);
 
     return {
       date: dayObj.date,
@@ -135,12 +99,7 @@ function transformForecastPayload(rawPayload) {
     };
   });
 
-  let bestDayDate = null;
-  const daysWithAqi = forecastDays.filter((d) => typeof d.aqi === 'number');
-  if (daysWithAqi.length > 0) {
-    daysWithAqi.sort((a, b) => a.aqi - b.aqi);
-    bestDayDate = daysWithAqi[0].date;
-  }
+  const bestDayDate = selectBestDayDate(forecastDays);
 
   const alerts = (data.alerts?.alert || []).map((a) => ({
     headline: a.headline || a.event || 'Environmental Alert',
@@ -200,21 +159,6 @@ function transformForecastPayload(rawPayload) {
     forecastDays,
     alerts,
   };
-}
-
-async function fetchWithTimeout(url) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-  try {
-    return await fetch(url, { signal: controller.signal });
-  } catch (err) {
-    if (err.name === 'AbortError') {
-      throw new AppError('Environmental data request timed out. Please try again.', 504, 'WEATHER_TIMEOUT', true);
-    }
-    throw new AppError('Unable to reach WeatherAPI service. Please check your connection and try again.', 502, 'WEATHER_NETWORK_ERROR', true);
-  } finally {
-    clearTimeout(timer);
-  }
 }
 
 export async function searchLocations(query) {

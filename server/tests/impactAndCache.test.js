@@ -2,6 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { TtlCache } from '../services/cacheService.js';
+import {
+  getRecommendedActivityLevel,
+  normalizePollutants,
+  roundMetric,
+  selectBestDayDate,
+} from '../utils/envTransform.js';
 import { compareRoutines, computeRoutineMetrics } from '../utils/impactModel.js';
 
 test('TtlCache stores, retrieves, evicts oldest on capacity, and expires entries', () => {
@@ -82,4 +88,30 @@ test('compareRoutines calculates relative percentage reduction and saved outdoor
   assert.ok(result.recommended.exposureIndex < result.current.exposureIndex);
   assert.ok(result.relativeDifferencePct > 0);
   assert.equal(result.outdoorMinutesReduced, 75);
+});
+
+test('envTransform helpers round metrics, normalize pollutants, and select best day', () => {
+  assert.equal(roundMetric(12.345, 1), 12.3);
+  assert.equal(roundMetric(Number.NaN, 1), null);
+
+  assert.deepEqual(normalizePollutants(null), {
+    pm25: null,
+    pm10: null,
+    no2: null,
+    o3: null,
+    co: null,
+    so2: null,
+    usEpaIndex: null,
+    gbDefraIndex: null,
+  });
+
+  const owmNorm = normalizePollutants({ pm2_5: 14.26, co: 310.7, 'us-epa-index': 2 }, { includeEpaBands: false });
+  assert.equal(owmNorm.pm25, 14.3);
+  assert.equal(owmNorm.co, 311);
+  assert.equal(owmNorm.usEpaIndex, null);
+
+  assert.match(getRecommendedActivityLevel(165), /indoor/i);
+  assert.match(getRecommendedActivityLevel(35), /Favorable/i);
+  assert.equal(selectBestDayDate([{ date: '2026-11-28', aqi: 110 }, { date: '2026-11-29', aqi: 42 }]), '2026-11-29');
+  assert.equal(selectBestDayDate([]), null);
 });

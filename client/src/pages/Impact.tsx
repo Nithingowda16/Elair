@@ -3,29 +3,13 @@ import { Loader2, GitCompare } from 'lucide-react';
 import { useAirAware } from '../context/AirAwareContext';
 import { EmptyLocationState } from '../components/EmptyLocationState';
 import { ImpactComparison } from '../components/ImpactComparison';
+import { RoutineConfigCard } from '../components/RoutineConfigCard';
 import { DataOriginBadge } from '../components/DataOriginBadge';
 import { ErrorBanner } from '../components/ErrorBanner';
 import { AIAnalyzingLoader } from '../components/LoadingState';
 import { analyzeImpactApi, ApiClientError, fetchLatestImpactApi } from '../services/api';
 import { calculateLocalRoutineMetrics } from '../utils/impact';
-import type { ImpactResponse, RoutineConfig, TransportMode } from '../types';
-
-const TRANSPORT_OPTIONS: TransportMode[] = [
-  'Motorcycle',
-  'Car',
-  'Cab',
-  'Bicycle',
-  'Walking',
-  'Carpool',
-  'Bus',
-  'Metro',
-];
-
-const VENTILATION_OPTIONS: RoutineConfig['windowVentilation'][] = [
-  'Open during peak hours',
-  'Open all day',
-  'Timed off-peak ventilation',
-];
+import type { ImpactResponse, RoutineConfig } from '../types';
 
 export function Impact() {
   const { location, profile, envData } = useAirAware();
@@ -134,206 +118,22 @@ export function Impact() {
       </div>
 
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-        <section aria-labelledby="current-routine-heading" className="surface-card p-6 space-y-4">
-          <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-            <h2 id="current-routine-heading" className="text-base font-semibold text-gray-900">
-              Current Routine
-            </h2>
-            <span className="rounded-full border border-orange-200 bg-orange-50 px-2.5 py-0.5 text-xs font-medium text-orange-800">
-              Baseline
-            </span>
-          </div>
-
-          <div className="space-y-4 text-sm">
-            <div>
-              <label htmlFor="curr-transport" className="block text-xs font-medium text-gray-700 mb-1">
-                Commute Mode
-              </label>
-              <select
-                id="curr-transport"
-                value={currentRoutine.transport}
-                onChange={(e) =>
-                  setCurrentRoutine((r) => ({ ...r, transport: e.target.value as TransportMode }))
-                }
-                className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900"
-              >
-                {TRANSPORT_OPTIONS.map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <span className="block text-xs font-medium text-gray-700 mb-1.5">Exercise Setting</span>
-              <div className="grid grid-cols-2 gap-2">
-                {(['Outdoors', 'Indoors'] as const).map((setting) => (
-                  <button
-                    key={setting}
-                    type="button"
-                    onClick={() => setCurrentRoutine((r) => ({ ...r, exerciseLocation: setting }))}
-                    className={`rounded-full border px-3 py-2 text-xs font-medium cursor-pointer ${
-                      currentRoutine.exerciseLocation === setting
-                        ? 'border-gray-900 bg-gray-900 text-white'
-                        : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
-                    }`}
-                  >
-                    {setting}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <div className="flex justify-between text-xs mb-1">
-                <label htmlFor="curr-minutes" className="font-medium text-gray-700">
-                  Daily Outdoor Time
-                </label>
-                <span className="font-semibold text-gray-900 tabular-nums">
-                  {currentRoutine.outdoorMinutes} min
-                </span>
-              </div>
-              <input
-                id="curr-minutes"
-                type="range"
-                min={15}
-                max={240}
-                step={15}
-                value={currentRoutine.outdoorMinutes}
-                onChange={(e) =>
-                  setCurrentRoutine((r) => ({ ...r, outdoorMinutes: Number(e.target.value) }))
-                }
-                className="w-full accent-blue-600"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="curr-vent" className="block text-xs font-medium text-gray-700 mb-1">
-                Home Ventilation Habit
-              </label>
-              <select
-                id="curr-vent"
-                value={currentRoutine.windowVentilation}
-                onChange={(e) =>
-                  setCurrentRoutine((r) => ({
-                    ...r,
-                    windowVentilation: e.target.value as RoutineConfig['windowVentilation'],
-                  }))
-                }
-                className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900"
-              >
-                {VENTILATION_OPTIONS.map((v) => (
-                  <option key={v} value={v}>
-                    {v}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-        </section>
-
-        <section
-          aria-labelledby="recommended-routine-heading"
-          className="surface-card border-blue-200 bg-blue-50/20 p-6 space-y-4"
-        >
-          <div className="flex items-center justify-between border-b border-blue-100 pb-3">
-            <h2 id="recommended-routine-heading" className="text-base font-semibold text-gray-900">
-              AI Recommended Routine
-            </h2>
-            <span className="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-xs font-medium text-blue-700">
-              Lower-Exposure Target
-            </span>
-          </div>
-
-          <div className="space-y-4 text-sm">
-            <div>
-              <label htmlFor="rec-transport" className="block text-xs font-medium text-gray-700 mb-1">
-                Commute Mode
-              </label>
-              <select
-                id="rec-transport"
-                value={recommendedRoutine.transport}
-                onChange={(e) =>
-                  setRecommendedRoutine((r) => ({ ...r, transport: e.target.value as TransportMode }))
-                }
-                className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900"
-              >
-                {TRANSPORT_OPTIONS.map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <span className="block text-xs font-medium text-gray-700 mb-1.5">Exercise Setting</span>
-              <div className="grid grid-cols-2 gap-2">
-                {(['Outdoors', 'Indoors'] as const).map((setting) => (
-                  <button
-                    key={setting}
-                    type="button"
-                    onClick={() => setRecommendedRoutine((r) => ({ ...r, exerciseLocation: setting }))}
-                    className={`rounded-full border px-3 py-2 text-xs font-medium cursor-pointer ${
-                      recommendedRoutine.exerciseLocation === setting
-                        ? 'border-blue-600 bg-blue-600 text-white'
-                        : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
-                    }`}
-                  >
-                    {setting}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <div className="flex justify-between text-xs mb-1">
-                <label htmlFor="rec-minutes" className="font-medium text-gray-700">
-                  Daily Outdoor Time
-                </label>
-                <span className="font-semibold text-blue-700 tabular-nums">
-                  {recommendedRoutine.outdoorMinutes} min
-                </span>
-              </div>
-              <input
-                id="rec-minutes"
-                type="range"
-                min={15}
-                max={240}
-                step={15}
-                value={recommendedRoutine.outdoorMinutes}
-                onChange={(e) =>
-                  setRecommendedRoutine((r) => ({ ...r, outdoorMinutes: Number(e.target.value) }))
-                }
-                className="w-full accent-blue-600"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="rec-vent" className="block text-xs font-medium text-gray-700 mb-1">
-                Home Ventilation Habit
-              </label>
-              <select
-                id="rec-vent"
-                value={recommendedRoutine.windowVentilation}
-                onChange={(e) =>
-                  setRecommendedRoutine((r) => ({
-                    ...r,
-                    windowVentilation: e.target.value as RoutineConfig['windowVentilation'],
-                  }))
-                }
-                className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900"
-              >
-                {VENTILATION_OPTIONS.map((v) => (
-                  <option key={v} value={v}>
-                    {v}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-        </section>
+        <RoutineConfigCard
+          idPrefix="curr"
+          title="Current Routine"
+          badgeText="Baseline"
+          variant="baseline"
+          routine={currentRoutine}
+          onChange={setCurrentRoutine}
+        />
+        <RoutineConfigCard
+          idPrefix="rec"
+          title="AI Recommended Routine"
+          badgeText="Lower-Exposure Target"
+          variant="recommended"
+          routine={recommendedRoutine}
+          onChange={setRecommendedRoutine}
+        />
       </div>
 
       <ImpactComparison current={localCurrent} recommended={localRecommended} />
