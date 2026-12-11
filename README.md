@@ -4,7 +4,7 @@
 
 ## Overview
 
-Elair is a production-quality, GenAI-powered urban air-quality assistant built for **PromptWars — Challenge 6: Urban Air Quality Assistant**. It combines real-time/latest environmental conditions and 3-day forecasts from WeatherAPI with structured reasoning from Google Gemini to help individuals and families turn air-quality metrics into practical daily routines.
+Elair is a production-quality, GenAI-powered urban air-quality assistant. It combines real-time/latest environmental conditions and 3-day forecasts from WeatherAPI with structured reasoning from Google Gemini to help individuals and families turn air-quality metrics into practical daily routines.
 
 ---
 
